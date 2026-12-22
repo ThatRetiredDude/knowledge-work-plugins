@@ -73,6 +73,10 @@ jobs:
           probe() {
             local url="$1"
             local code
+            if [[ ! "$url" =~ ^https?:// ]]; then
+              echo "FAIL  000  invalid-scheme"
+              return 1
+            fi
             # HEAD first — cheap and covers plain web endpoints. -L follows
             # redirects so a permanent redirect to a live page still passes.
             #
@@ -82,21 +86,23 @@ jobs:
             # second "000", producing "000000" which falls through the case
             # statement and silently passes a dead host.
             code="$(curl -sS -o /dev/null -w '%{http_code}' \
+                      --proto '=http,https' --proto-redir '=http,https' \
                       --connect-timeout 10 --max-time 10 \
                       --retry 2 --retry-delay 2 \
-                      -L -I "$url" 2>/dev/null)" || code="000"
+                      -L -I -- "$url" 2>/dev/null)" || code="000"
 
             # MCP endpoints typically reject HEAD (404/405) but answer POST
             # with a JSON-RPC body. Retry as a real MCP client would.
             if [[ "$code" == "000" || "$code" == "404" || "$code" == "405" ]]; then
               code="$(curl -sS -o /dev/null -w '%{http_code}' \
+                        --proto '=http,https' --proto-redir '=http,https' \
                         --connect-timeout 10 --max-time 10 \
                         --retry 2 --retry-delay 2 \
                         -L -X POST \
                         -H 'Content-Type: application/json' \
                         -H 'Accept: application/json, text/event-stream' \
                         --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
-                        "$url" 2>/dev/null)" || code="000"
+                        -- "$url" 2>/dev/null)" || code="000"
             fi
 
             case "$code" in
